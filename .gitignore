@@ -1,0 +1,14 @@
+# 生データと大きい結果は載せない（手元にだけある）
+data/
+lake/
+logs/
+paper/
+results/
+__pycache__/
+*.gz
+*.pkl
+*.db
+*.zip
+# 他人の記事の要約は載せない（有料部分を含むものがあるため）
+notebook/references/
+.claude/

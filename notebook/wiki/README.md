@@ -46,7 +46,7 @@
 | [G09](edges/G09-contrarian-averaging.md) | 行き過ぎを拾う逆張り | 終わった | 他人 |
 | [G10](edges/G10-funding-overheat.md) | 資金調達率が高いときのショート | 終わった（逆向きは未検証） | 他人 |
 | [G18](edges/G18-symbol-selection.md) | 上がっている銘柄を選んで買う | 終わった | 他人 |
-| [G19](edges/G19-atomic-dex-arb-base.md) | Base の、同じ取引の中で完結する DEX 裁定 | 終わった | 自分 |
+| [G19](edges/G19-atomic-dex-arb-base.md) | 同じ取引の中で完結する DEX 裁定（Base と小さいチェーン13個） | 終わった | 自分 |
 | [G12](edges/G12-onchain-liquidation-racing.md) | オンチェーンの清算を自分でやる | 保留 | 自分 |
 | [G11](edges/G11-liquidation-trend-follow.md) | 清算と OI を合図に流れに乗る | 未検証（他人の実績あり、2021） | 他人 |
 | [G13](edges/G13-onchain-small-gaps.md) | オンチェーンの小さな隙間を広く拾う | 他人の実績あり（こちらは検証中、E013） | 他人 |

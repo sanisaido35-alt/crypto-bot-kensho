@@ -22,6 +22,8 @@ from collections import Counter
 
 from engine import chain as ch
 
+# 清算の印（Aave 系 LiquidationCall、Compound v2 系 LiquidateBorrow、Morpho Blue Liquidate〔未確認の値〕）
+LIQ = {"0xe413a321", "0x298637f6", "0xa4946ede"}
 TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 
 
@@ -55,6 +57,8 @@ def scan_tx(rc: dict):
             net[tok] += amt
             has_in = True
     cand = has_in and has_out and all(v >= 0 for v in net.values()) and any(v > 0 for v in net.values())
+    if LIQ & set(topics0):
+        cand = cand or "liq"  # 清算は、減ったトークンがあっても記録する
     return cand, net, n_tr, emit, topics0
 
 
@@ -75,7 +79,8 @@ def main():
     else:
         head = ch.block_number(a.chain)
         start = a.start or head - a.blocks
-        prog = {"start": start, "end": start + a.blocks, "next": start, "txs": 0, "cands": 0, "skipped": []}
+        prog = {"start": start, "end": start + a.blocks, "next": start, "txs": 0, "cands": 0, "skipped": [],
+                "t_start": ch.block_time(a.chain, start)}
         tos = {}
     f = open(os.path.join(out, "cands.jsonl"), "a", encoding="utf-8")
     t0 = time.time()
@@ -107,7 +112,7 @@ def main():
             t[3] += 1
             prog["cands"] += 1
             f.write(json.dumps({
-                "b": n, "h": rc["transactionHash"], "from": rc["from"].lower(), "to": to, "gas": gas,
+                "b": n, "liq": cand == "liq", "h": rc["transactionHash"], "from": rc["from"].lower(), "to": to, "gas": gas,
                 "net": {k: str(v) for k, v in net.items() if v}, "ntr": n_tr, "nlog": len(rc["logs"]),
                 "emit": emit.most_common(12), "tp0": tp0.most_common(12),
             }) + "\n")
@@ -120,6 +125,10 @@ def main():
             done = n - prog["start"]
             print(f"{done}/{prog['end'] - prog['start']} blocks, txs {prog['txs']}, cands {prog['cands']}, {time.time() - t0:.0f}s", flush=True)
     f.close()
+    try:
+        prog["hours"] = (ch.block_time(a.chain, prog["end"] - 1) - prog["t_start"]) / 3600
+    except Exception:
+        pass
     json.dump(prog, open(prog_p, "w"))
     json.dump(tos, open(tos_p, "w"))
     print("done", flush=True)

@@ -13,7 +13,7 @@ import os
 import random
 
 from engine import chain as ch
-from engine.ocwho import prices, WETH
+from engine.ocwho import prices, CH, chain_of, native_price
 
 LP = {"0x0c396cd9", "0x70935338", "0x40d0efd1", "0x26f6a048", "0xdccd412f", "0xf8e1a15a", "0x0961e699"}
 _cache: dict = {}
@@ -33,19 +33,18 @@ def bal(chain, who, tok, n):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dir")
-    ap.add_argument("--chain", default="base_official")
-    ap.add_argument("--llama", default="base")
     ap.add_argument("--top", type=int, default=120)
     ap.add_argument("--sample", type=int, default=40)
     ap.add_argument("--skip-to", default="")
     a = ap.parse_args()
+    a.chain = chain_of(a.dir)
+    a.llama, cg = CH[a.chain]
     skip = set(a.skip_to.split(",")) - {""}
     cands = [json.loads(x) for x in open(os.path.join(a.dir, "cands.jsonl"), encoding="utf-8")]
-    cands = [c for c in cands if not (LP & {s for s, _ in c["tp0"]}) and c["to"] not in skip]
+    cands = [c for c in cands if not (LP & {s for s, _ in c["tp0"]}) and c["to"] not in skip and not c.get("liq")]
     toks = sorted({t for c in cands for t in c["net"]})
     px = prices(a.llama, toks[:400])
-    weth = WETH[a.llama]
-    eth_px = px[weth][0]
+    eth_px = native_price(cg)
     for c in cands:
         c["claim"] = sum(int(v) / 10 ** px[t][1] * px[t][0] for t, v in c["net"].items() if t in px)
     cands.sort(key=lambda c: -c["claim"])
@@ -54,11 +53,13 @@ def main():
     out_p = os.path.join(a.dir, "verified.jsonl")
     done = {json.loads(x)["h"] for x in open(out_p, encoding="utf-8")} if os.path.exists(out_p) else set()
     f = open(out_p, "a", encoding="utf-8")
+    seen = set()  # 残高の変化はブロック単位なので、同じ呼び先・同じブロックは1回だけ数える
     for i, c in enumerate(pick):
-        if c["h"] in done:
+        if c["h"] in done or (c["to"], c["b"]) in seen:
             continue
+        seen.add((c["to"], c["b"]))
         n = c["b"]
-        tl = sorted(set(c["net"]) | {weth})
+        tl = sorted(c["net"])
         true_usd, parts = 0.0, {}
         try:
             for who in (c["to"], c["from"]):

@@ -62,6 +62,35 @@ def scan_tx(rc: dict):
     return cand, net, n_tr, emit, topics0
 
 
+SWAPS = {"0xd78ad95f", "0xc42079f9", "0x19b47279", "0x40e9cecb", "0x2170c741"}
+ZERO = "0x" + "0" * 40
+
+
+def dest_of(rc: dict, topics0) -> dict:
+    """増え分が「送信者＋呼び先」以外の住所へ行く取引を拾う（相談/002 問3-B）。
+
+    条件: 交換の印が2つ以上、ETH の包み直し（WETH Deposit）がない、
+    受け取るだけで一度も送っていない住所があり、その住所はログを出していない（プールやトークンではない）。
+    送信者＋呼び先が減っている取引（ふつうの交換）は呼び出し側で除く。
+    """
+    if sum(topics0.get(t, 0) for t in SWAPS) < 2 or "0xe1fffcc4" in topics0:
+        return {}
+    actor = {(rc.get("from") or "").lower(), (rc.get("to") or "").lower()}
+    emitters = {lg["address"].lower() for lg in rc["logs"]}
+    senders, got = set(), {}
+    for lg in rc["logs"]:
+        tp = lg["topics"]
+        if not tp or tp[0] != TRANSFER or len(tp) != 3 or len(lg["data"]) < 66:
+            continue
+        src, dst = "0x" + tp[1][-40:], "0x" + tp[2][-40:]
+        senders.add(src)
+        amt = int(lg["data"][:66], 16)
+        if amt:
+            got.setdefault(dst, Counter())[lg["address"].lower()] += amt
+    return {a: {k: str(v) for k, v in c.items()} for a, c in got.items()
+            if a not in actor and a not in senders and a not in emitters and a != ZERO}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--chain", default="base_official")
@@ -83,6 +112,7 @@ def main():
                 "t_start": ch.block_time(a.chain, start)}
         tos = {}
     f = open(os.path.join(out, "cands.jsonl"), "a", encoding="utf-8")
+    fd = open(os.path.join(out, "dests.jsonl"), "a", encoding="utf-8")
     t0 = time.time()
     n = prog["next"]
     while n < prog["end"]:
@@ -108,6 +138,11 @@ def main():
                 continue
             cand, net, n_tr, emit, tp0 = scan_tx(rc)
             if not cand:
+                if not any(v < 0 for v in net.values()):
+                    ds = dest_of(rc, tp0)
+                    if ds:
+                        fd.write(json.dumps({"b": n, "h": rc["transactionHash"], "from": rc["from"].lower(), "to": to,
+                                             "gas": gas, "dests": ds}) + "\n")
                 continue
             t[3] += 1
             prog["cands"] += 1
@@ -125,6 +160,7 @@ def main():
             done = n - prog["start"]
             print(f"{done}/{prog['end'] - prog['start']} blocks, txs {prog['txs']}, cands {prog['cands']}, {time.time() - t0:.0f}s", flush=True)
     f.close()
+    fd.close()
     try:
         prog["hours"] = (ch.block_time(a.chain, prog["end"] - 1) - prog["t_start"]) / 3600
     except Exception:

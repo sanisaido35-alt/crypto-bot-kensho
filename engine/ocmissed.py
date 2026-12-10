@@ -35,9 +35,15 @@ def main():
     start = prog["end"] - a.blocks
     seen = {json.loads(x)["h"] for f in ("cands.jsonl", "dests.jsonl")
             for x in open(os.path.join(a.run, f), encoding="utf-8") if json.loads(x)["b"] >= start}
-    recs = []
+    recs, skipped = [], []
     for n in range(start, prog["end"]):
-        for rc in ch.call(a.chain, "eth_getBlockReceipts", [hex(n)]) or []:
+        try:
+            rcs = ch.call(a.chain, "eth_getBlockReceipts", [hex(n)]) or []
+        except ch.RpcError as e:
+            print(f"block {n}: {e} → 飛ばす", flush=True)
+            skipped.append(n)
+            continue
+        for rc in rcs:
             if rc.get("status") != "0x1":
                 continue
             tp = [lg["topics"][0][:10] for lg in rc["logs"] if lg["topics"]]
@@ -83,6 +89,7 @@ def main():
             top.append((g, r["h"], r["to"]))
     t0, t1 = ch.block_time(a.chain, start), ch.block_time(a.chain, prog["end"] - 1)
     hours = (t1 - t0) / 3600
+    print(f"飛ばしたブロック {len(skipped)}")
     print(f"{a.chain} {a.blocks}ブロック = {hours:.2f}時間, 交換2つ以上の取引 {len(recs)}")
     for k in tot:
         print(f"  {k}: {cnt[k]}件 ${tot[k]:.2f}（1日に直すと ${tot[k] / hours * 24:.2f}）")

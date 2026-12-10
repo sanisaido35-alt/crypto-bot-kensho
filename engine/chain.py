@@ -92,13 +92,14 @@ def block_time(chain: str, n: int) -> int:
     return int(call(chain, "eth_getBlockByNumber", [hex(n), False])["timestamp"], 16)
 
 
-def get_logs(chain: str, topic0, start: int, end: int, step: int, log=print, address=None):
+def get_logs(chain: str, topic0, start: int, end: int, step: int, log=print, address=None, topic1=None):
     """[start, end] を分けて取る。範囲が大きすぎると言われたら半分にする。(logs, 最後に使った幅) を返す。"""
     out, b = [], start
+    topics = [topic0] if topic1 is None else [topic0, topic1]
     while b <= end:
         e = min(end, b + step - 1)
         try:
-            out += call(chain, "eth_getLogs", [dict({"fromBlock": hex(b), "toBlock": hex(e), "topics": [topic0]}, **({"address": address} if address else {}))], log)
+            out += call(chain, "eth_getLogs", [dict({"fromBlock": hex(b), "toBlock": hex(e), "topics": topics}, **({"address": address} if address else {}))], log)
             b = e + 1
         except RpcError as ex:
             if step <= 50:

@@ -24,10 +24,14 @@ def bucket(s):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--chain", required=True); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("--chain", required=True); ap.add_argument("--tier", default=None)
+    ap.add_argument("--step", type=int, default=10000); a = ap.parse_args()
     d = os.path.join("results", "ocnew")
     rows = [json.loads(l) for l in open(os.path.join(d, a.chain + ".jsonl")) if '"v4"' in l]
     sym = json.load(open(os.path.join(d, a.chain + "_tokens.json")))
+    tier_of = lambda r: "A" if sym.get(r["t0"]) in MAJOR and sym.get(r["t1"]) in MAJOR else "N"
+    if a.tier:
+        rows = [r for r in rows if tier_of(r) == a.tier]
     if not rows:
         print("V4 なし"); return
     head = ch.block_number(a.chain)
@@ -38,13 +42,13 @@ def main():
     ev = {}
     for t, name in ((SWAP, "swap"), (MODLIQ, "liq")):
         for i in range(0, len(ids), 50):
-            logs, _ = ch.get_logs(a.chain, t, start, head, 10000, address=pm, topic1=ids[i:i + 50], log=lambda *x: None)
+            logs, _ = ch.get_logs(a.chain, t, start, head, a.step, address=pm, topic1=ids[i:i + 50], log=lambda *x: None)
             for lg in logs:
                 ev.setdefault(lg["topics"][1].lower(), []).append((name, int(lg["blockNumber"], 16)))
     out = []
     for r in rows:
         s0, s1 = sym.get(r["t0"], "?"), sym.get(r["t1"], "?")
-        tier = "A" if s0 in MAJOR and s1 in MAJOR else "N"
+        tier = tier_of(r)
         es = ev.get(r["pool"], [])
         liq = [b for n, b in es if n == "liq"]
         sw = Counter(bucket((b - r["b"]) * sec) for n, b in es if n == "swap")

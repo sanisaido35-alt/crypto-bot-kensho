@@ -29,7 +29,7 @@ def price(sqrt_hex, d0, d1):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--chain", required=True); ap.add_argument("--tier", default=None); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("--chain", required=True); ap.add_argument("--tier", default=None); ap.add_argument("--step", type=int, default=10000); a = ap.parse_args()
     d = os.path.join("results", "ocnew")
     meta = {json.loads(l)["pool"]: json.loads(l) for l in open(os.path.join(d, a.chain + ".jsonl"))}
     act = [o for o in json.load(open(os.path.join(d, a.chain + "_act.json"))) if o["n_liq"] and (a.tier is None or o["tier"] == a.tier)]
@@ -44,7 +44,7 @@ def main():
         if not il:
             continue
         p0 = price("0x" + il[0]["data"][2 + 64 * 3: 2 + 64 * 4], d0, d1)
-        sw, _ = ch.get_logs(a.chain, SWAP, b, min(head, b + 86400), 10000, address=pm, topic1=o["pool"], log=lambda *x: None)
+        sw, _ = ch.get_logs(a.chain, SWAP, b, min(head, b + 86400), a.step, address=pm, topic1=o["pool"], log=lambda *x: None)
         r = {"pair": o["pair"], "tier": o["tier"], "p_init": p0, "n_swap24h": len(sw)}
         if sw:
             w = lambda lg: "0x" + lg["data"][2 + 64 * 2: 2 + 64 * 3]

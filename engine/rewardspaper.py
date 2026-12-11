@@ -29,6 +29,21 @@ def once():
     row["gwei"] = int(ch.call("ethereum", "eth_gasPrice", []), 16) / 1e9
     b = hex(ch.block_number("ethereum")); row["block"] = int(b, 16)
     C = lambda a, d, frm=None: ch.call("ethereum", "eth_call", [{"to": a, "data": d, **({"from": frm} if frm else {})}, b])
+    # 相談/016 の見張り: 元のコインの値段（2か所）、発行量、大口の残高、貸し出しの使われ具合、契約の差し替え
+    U, SU = "0xd75647217206052f6090678905026aa374431563", "0x8f4507d315acf966fe21f9f4fee4f7e1a6d4c400"
+    g = {}
+    try:
+        lp = get("https://coins.llama.fi/prices/current/ethereum:" + U + ",ethereum:" + SU)["coins"]
+        g["llama_USDrf"] = (lp.get("ethereum:" + U) or {}).get("price"); g["llama_sUSDrf"] = (lp.get("ethereum:" + SU) or {}).get("price")
+    except Exception as e: g["llama_err"] = repr(e)[:80]
+    g["merkl_tokens"] = {t.get("symbol"): t.get("price") for o in ms for t in o.get("tokens", []) if t.get("symbol") in ("USDrf", "sUSDrf")}
+    g["USDrf_supply"] = int(C(U, "0x18160ddd"), 16) / 1e6
+    g["sUSDrf_rate"] = int(C(SU, "0x01e1d114"), 16) / max(1, int(C(SU, "0x18160ddd"), 16))
+    g["BL_lp"] = {n: int(C(a, "0x70a08231" + W(BL)), 16) / 1e6 for n, (a, _, _) in P.items()}
+    for n, a in (("eUSDrf-1", "0x0f4e2af3042fdecc3a10707252e8d617db3b35c3"), ("eUSDrf-2", "0xef240d6f1f2373be393153f3125a3b514b204775")):
+        bo, ta = int(C(a, "0x47bd3718"), 16), int(C(a, "0x01e1d114"), 16); g["util_" + n] = round(bo / max(1, ta), 4)
+    g["impl"] = {n: ch.call("ethereum", "eth_getStorageAt", [a, "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc", b])[-40:] for n, a in (("lpS", P["sUSDrf-USDrf"][0]), ("lpU", P["USDrf-USDC"][0]), ("USDrf", U), ("sUSDrf", SU))}
+    row["watch"] = g
     for n, (a, daily, oid) in P.items():
         sup, bl = int(C(a, "0x18160ddd"), 16) / 1e6, int(C(a, "0x70a08231" + W(BL)), 16) / 1e6
         o = by.get(oid) or {}; tk = (o.get("tokens") or [{}])[0]; px = tk.get("price") or (row.get(n) or {}).get("px")
@@ -46,7 +61,7 @@ def once():
                             try: C(a, "0xf88bf15a" + W(int(mine * 1e6)) + W(mn[0]) + W(mn[1]) + W(int(time.time()) + 3600), h); lo = m
                             except ch.RpcError: hi = m
                         v.append(round(lo, 2))
-                    r["exit"] = v
+                    r["exit"] = v; r["exit_usd"] = round(v[0] * (g["sUSDrf_rate"] if n.startswith("sUSDrf") else 1) + v[1], 2)
                 except Exception as e: r["exit_err"] = repr(e)[:100]
                 break
         row[n] = r

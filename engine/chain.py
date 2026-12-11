@@ -77,6 +77,15 @@ def call(chain: str, method: str, params: list, log=print):
             time.sleep(wait)
             wait = min(600, wait * 2)
             continue
+        if "error" in res and "rate limit" in str(res["error"]).lower():  # 200 で返る制限も 429 と同じに扱う
+            _strikes[host] = _strikes.get(host, 0) + 1
+            if _strikes[host] >= 3:
+                log(f"  [{host}] 制限が3回続いたので1時間休みます")
+                time.sleep(3600)
+                _strikes[host] = 0
+            time.sleep(wait)
+            wait = min(600, wait * 2)
+            continue
         _strikes[host] = 0
         if "error" in res:
             raise RpcError(str(res["error"])[:200])

@@ -23,6 +23,7 @@ def once():
         ms += x
         if len(x) < 100: break
     by = {o["id"]: o for o in ms}
+    json.dump(ms, open("results/rewards/merkl.json", "w"))
     with open("results/rewards/hist/list.jsonl", "a", encoding="utf8") as f:
         f.write(json.dumps({"t": round(t), "o": [[o["id"], round(float(o.get("tvl") or 0)), round(float(o.get("dailyRewards") or 0), 1), o.get("latestCampaignStart"), o.get("earliestCampaignStart")] for o in ms]}) + "\n")
     row["eth"] = float(info({"type": "allMids"})["ETH"])

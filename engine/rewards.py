@@ -4,7 +4,9 @@ OUT = "results/rewards/"
 
 
 def get(u):
-    time.sleep(2.1)
+    from urllib.parse import urlparse
+    from engine import hostgate
+    hostgate.wait(".".join(urlparse(u).netloc.split(".")[-2:]), 2.1)
     r = urllib.request.Request(u, headers={"User-Agent": "mmbot-research/0.1", "Accept": "application/json"})
     return json.loads(urllib.request.urlopen(r, timeout=90).read())
 

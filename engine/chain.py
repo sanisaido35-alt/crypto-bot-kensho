@@ -10,6 +10,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
+from engine import hostgate
+
 UA = {"User-Agent": "mmbot-research/0.1", "Content-Type": "application/json"}
 MIN_INTERVAL = 2.0
 _last: dict[str, float] = {}
@@ -46,9 +48,7 @@ def call(chain: str, method: str, params: list, log=print):
     host = ".".join(urlparse(url).netloc.split(".")[-2:])
     wait = 5.0
     for _ in range(6):
-        dt = time.time() - _last.get(host, 0)
-        if dt < MIN_INTERVAL:
-            time.sleep(MIN_INTERVAL - dt)
+        hostgate.wait(host, MIN_INTERVAL)  # ほかのプロセスと合わせて間隔を守る
         _last[host] = time.time()
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
         try:

@@ -13,7 +13,7 @@ last = [0.0]
 
 
 def info(q):
-    time.sleep(max(0, 2.1 - (time.time() - last[0]))); last[0] = time.time()
+    from engine import hostgate; hostgate.wait("hyperliquid.xyz", 2.1); last[0] = time.time()
     r = urllib.request.Request("https://api.hyperliquid.xyz/info", json.dumps(q).encode(),
                                {"Content-Type": "application/json", "User-Agent": "mmbot-research/0.1"})
     return json.loads(urllib.request.urlopen(r, timeout=30).read())

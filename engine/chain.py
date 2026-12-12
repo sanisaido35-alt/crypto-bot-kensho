@@ -35,6 +35,8 @@ RPC = {
     "ink": "https://rpc-gel.inkonchain.com", "hyperevm": "https://rpc.hyperliquid.xyz/evm", "celo": "https://forno.celo.org",
     "katana": "https://rpc.katana.network", "plasma": "https://rpc.plasma.to", "mantle": "https://rpc.mantle.xyz",
     "soneium": "https://rpc.soneium.org",
+    # 2026-12-12 追加（報酬の数え直し用。eth_call だけ使う）
+    "monad": "https://rpc.monad.xyz", "worldchain": "https://worldchain-mainnet.g.alchemy.com/public",
 }
 MAX_RANGE = 100
 

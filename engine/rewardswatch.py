@@ -5,7 +5,10 @@
   入る: 数え直した300ドルの1日が20ドル以上かつ往復ガスの見積もり4ドル以下、または10〜20ドルかつ2ドル以下。入る時刻は発見＋1時間
   出る: 1日3ドル未満／入って72時間／配布の終わり
   純額 = 報酬の積分 − 往復ガス − 0.35ドル
-数え直しは ERC20 を持つだけの型（ERC20LOGPROCESSOR）だけ。ほかの型は一覧の置かれた額で数え、"一覧" と印を付ける（甘く出る側ではない: 一覧は分母を大きく見せる）。
+数え直し（"台帳"）: 持つだけの型（ERC20LOGPROCESSOR）と、預かり証が targetToken の貸し出し供給型（AAVE_SUPPLY / MORPHOVAULT / EULER。相談/022）。
+  targetToken の発行数 − 対象外の持ち分 を、一覧の targetToken の値段で掛ける。ほかの型は一覧の額で "一覧" と印を付ける。
+  一覧は分母を小さく見せることもある（XLayer の件）ので、"一覧" で入った紙は判定の合計に入れない（相談/022）。判定線は台帳分だけで見る。
+上限つきの配り方（MAX_APR / AAVE_NET_APR）は、300ドルの1日を 年率上限×300/365 で頭打ちにする（下げる側だけの補正）。
 """
 import json, os, sys, time
 from engine import chain as ch
@@ -13,7 +16,7 @@ from engine.rewards import get
 from engine.ocnewout import info
 
 ST, LOG = "results/rewards/watch_state.json", "results/rewards/watch.jsonl"
-CH = {1: "ethereum", 8453: "base", 42161: "arbitrum", 10: "optimism", 100: "gnosis", 59144: "linea", 130: "unichain", 137: "polygon", 56: "bsc", 43114: "avalanche", 146: "sonic", 5000: "mantle", 57073: "ink", 999: "hyperevm", 747474: "katana", 9745: "plasma", 1868: "soneium", 534352: "scroll", 80094: "berachain", 42220: "celo"}
+CH = {1: "ethereum", 8453: "base", 42161: "arbitrum", 10: "optimism", 100: "gnosis", 59144: "linea", 130: "unichain", 137: "polygon", 56: "bsc", 43114: "avalanche", 146: "sonic", 5000: "mantle", 57073: "ink", 999: "hyperevm", 747474: "katana", 9745: "plasma", 1868: "soneium", 534352: "scroll", 80094: "berachain", 42220: "celo", 143: "monad", 480: "worldchain"}
 GAS_L2 = 0.3  # L2 の往復＋受け取りの見積もり（ドル）。Ethereum だけ実際の値段で数える
 
 
@@ -21,15 +24,36 @@ def log(x):
     with open(LOG, "a", encoding="utf8") as f: f.write(json.dumps(x, ensure_ascii=False) + "\n")
 
 
+LEDGER = ("ERC20LOGPROCESSOR", "AAVE_SUPPLY", "MORPHOVAULT", "EULER")
+
+
 def recount(o, p):
     """対象のドルを数え直す。返り値 (ドル, 方法)"""
     c, tt, bl = CH.get(o["chainId"]), p.get("targetToken"), p.get("blacklist") or []
-    px = (o.get("tokens") or [{}])[0].get("price")
-    if o["type"] == "ERC20LOGPROCESSOR" and c and tt and px:
+    tk = o.get("tokens") or [{}]
+    px = next((t.get("price") for t in tk if tt and str(t.get("address", "")).lower() == tt.lower()), None)
+    if px is None and o["type"] == "ERC20LOGPROCESSOR": px = tk[0].get("price")
+    if o["type"] in LEDGER and c and tt and px:
         C = lambda d: int(ch.call(c, "eth_call", [{"to": tt, "data": d}, "latest"]), 16)
         dec = p.get("decimalsTargetToken") or 18
         return (C("0x18160ddd") - sum(C("0x70a08231" + a[2:].lower().zfill(64)) for a in bl)) / 10 ** dec * px, "台帳"
     return float(o.get("tvl") or 0), "一覧"
+
+
+def apr_cap(p):
+    """上限つきの配り方なら年率の上限（小数）を返す。無ければ None"""
+    d = p.get("distributionMethodParameters") or {}
+    st = d.get("distributionSettings") or {}
+    if d.get("distributionMethod") in ("MAX_APR", "AAVE_NET_APR") or st.get("mode") == "MAX_APR":
+        a = st.get("apr") or st.get("targetAPR")
+        try: return float(a)
+        except (TypeError, ValueError): return None
+    return None
+
+
+def rate300(Bs, el, p):
+    r = Bs * 300 / (el + 300); a = apr_cap(p)
+    return min(r, a * 300 / 365) if a is not None else r
 
 
 def gas_usd(o, eth, gwei):
@@ -59,13 +83,13 @@ def once(S):
             if not sell: S["judged"][k] = {"t": N, "why": "売れる報酬なし"}; log({"t": N, "ev": "落とす", "id": o["id"], "name": o["name"], "why": "売れる報酬なし"}); continue
             Bs = B * sum(float(c["amount"]) / 10 ** (c["rewardToken"].get("decimals") or 18) * c["rewardToken"]["price"] for c in sell) / max(1e-9, sum(float(c["amount"]) / 10 ** (c["rewardToken"].get("decimals") or 18) * (c["rewardToken"].get("price") or 0) for c in cs))
             el, how = recount(o, sell[0]["params"])
-            rate = Bs * 300 / (el + 300); g = gas_usd(o, eth, gwei)
+            rate = rate300(Bs, el, sell[0]["params"]); g = gas_usd(o, eth, gwei)
             ok = (rate >= 20 and g <= 4) or (10 <= rate < 20 and g <= 2)
             if how == "一覧" and el < 1000: ok = False; how = "一覧が0に近く数え直せない（手で見る）"
             S["judged"][k] = {"t": N, "rate": rate, "gas": g, "how": how, "enter": ok}
             log({"t": N, "ev": "判定", "id": o["id"], "name": o["name"], "chain": o["chain"]["name"], "type": o["type"], "daily_sell": round(Bs, 1), "elig": round(el), "how": how, "rate": round(rate, 2), "gas": round(g, 2), "enter": ok, "delay_h": round((N - s) / 3600, 2), "backlog": S.get("runs", 0) == 0})
             if ok:
-                S["pos"][k] = {"id": o["id"], "name": o["name"], "t_in": N + 3600, "t_found": N, "gas": g, "acc": 0.0, "last": N + 3600, "rate": rate, "daily_sell": Bs, "end": e, "params": sell[0]["params"], "open": True}
+                S["pos"][k] = {"id": o["id"], "name": o["name"], "t_in": N + 3600, "t_found": N, "gas": g, "acc": 0.0, "last": N + 3600, "rate": rate, "daily_sell": Bs, "end": e, "params": sell[0]["params"], "open": True, "how": how}
         except Exception as ex:
             log({"t": N, "ev": "失敗", "id": o["id"], "err": repr(ex)[:150]})
     # 持っている分を進める
@@ -74,7 +98,7 @@ def once(S):
         o = by.get(P["id"])
         try:
             el, how = recount(o, P["params"]) if o else (0, "消えた")
-            mine_usd = 300; r = P["daily_sell"] * mine_usd / (el + mine_usd) if o else 0
+            r = rate300(P["daily_sell"], el, P["params"]) if o else 0
             t1 = min(N, P["end"]); P["acc"] += min(P["rate"], r) * max(0, t1 - P["last"]) / 86400; P["last"] = t1; P["rate"] = r  # 間は低い方の率で数える
             why = "率3ドル未満" if r < 3 else "72時間" if N - P["t_in"] >= 72 * 3600 else "配布の終わり" if N >= P["end"] else None
             if why:
@@ -91,7 +115,13 @@ def report():
     L = [json.loads(x) for x in open(LOG, encoding="utf8")]
     dl = sorted(x["delay_h"] for x in L if x["ev"] == "判定" and not x.get("backlog"))
     print("判定", len(dl), "発見の遅れの中央値(時間)", dl[len(dl) // 2] if dl else None, "入った", sum(1 for x in L if x["ev"] == "判定" and x["enter"]))
-    for k, P in S["pos"].items(): print(P["name"][:50], "開いている" if P["open"] else P["why"], "報酬", round(P["acc"], 2), "純額", round(P.get("net", P["acc"] - P["gas"] - .35), 2))
+    tot = {"台帳": 0.0, "一覧": 0.0}
+    for k, P in S["pos"].items():
+        net = P.get("net", P["acc"] - P["gas"] - .35); h = "台帳" if P.get("how") == "台帳" else "一覧"; tot[h] += net
+        print(P["name"][:50], h, "開いている" if P["open"] else P["why"], "報酬", round(P["acc"], 2), "純額", round(net, 2))
+    print("純額の合計 台帳分（判定に使う）", round(tot["台帳"], 2), "／一覧分（参考）", round(tot["一覧"], 2))
+    import collections
+    print("判定の型の内訳", dict(collections.Counter((x["type"], x["how"][:2]) for x in L if x["ev"] == "判定")))
     for x in L[-15:]: print(x)
 
 

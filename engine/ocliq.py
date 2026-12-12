@@ -23,6 +23,17 @@ TOPICS = {
     "0xa4946ede45d0c6f06a0f5ce92c9ad3b4751452d2fe0e25010783bcab57a67e41": "morpho",
 }
 OUT = os.path.join("results", "ocliq")
+# 2026-12-12（タスク16、相談/024）: E014 で使わなかった仕組みの印。--set new で、この印だけを results/ocliq_new/ に集める。
+# 印は公開のソースの宣言から作った。30日で全チェーン0件のものは「印が違う可能性」として扱う
+from .keccak import topic as _t
+NEW = {
+    _t("Liquidate(address,address,address,uint256,uint256)"): "euler",
+    _t("Liquidate(address,address,uint256,uint256)"): "silo1",
+    _t("LiquidationCall(address,address,address,uint256,uint256,bool)"): "silo2",
+    _t("LogLiquidate(address,uint256,uint256,address)"): "fluid",
+    _t("AbsorbDebt(address,address,uint256,uint256)"): "comet_absorb",
+    _t("BuyCollateral(address,address,uint256,uint256)"): "comet_buy",
+}
 
 
 def collect(chain: str, days: float, step: int):
@@ -66,7 +77,10 @@ if __name__ == "__main__":
     ap.add_argument("--days", type=float, default=14)
     ap.add_argument("--step", type=int, default=10000)
     ap.add_argument("--summary", action="store_true")
+    ap.add_argument("--set", default="old")
     a = ap.parse_args()
+    if a.set == "new":
+        TOPICS, OUT = NEW, os.path.join("results", "ocliq_new")
     if a.summary:
         summary()
     else:

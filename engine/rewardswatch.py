@@ -41,19 +41,19 @@ def recount(o, p):
 
 
 def apr_cap(p):
-    """上限つきの配り方なら年率の上限（小数）を返す。無ければ None"""
+    """配り方の上限。返り値 ("なし", None) / ("上限", 小数) / ("不明", 生の値)。単位は小数（0.0475 = 4.75%。一覧の apr 4.75 と突き合わせ済み 12-12）"""
     d = p.get("distributionMethodParameters") or {}
     st = d.get("distributionSettings") or {}
     if d.get("distributionMethod") in ("MAX_APR", "AAVE_NET_APR") or st.get("mode") == "MAX_APR":
         a = st.get("apr") or st.get("targetAPR")
-        try: return float(a)
-        except (TypeError, ValueError): return None
-    return None
+        try: return "上限", float(a)
+        except (TypeError, ValueError): return "不明", a
+    return "なし", None
 
 
-def rate300(Bs, el, p):
-    r = Bs * 300 / (el + 300); a = apr_cap(p)
-    return min(r, a * 300 / 365) if a is not None else r
+def rate_parts(parts, el):
+    """配布ごとの率を足す（相談/024）。parts = [(1日に配るドル, 上限 or None)]"""
+    return sum(min(b * 300 / (el + 300), a * 300 / 365) if a is not None else b * 300 / (el + 300) for b, a in parts)
 
 
 def gas_usd(o, eth, gwei):
@@ -67,43 +67,61 @@ def once(S):
         x = get(f"https://api.merkl.xyz/v4/opportunities?status=LIVE&items=100&page={pg}"); ms += x
         if len(x) < 100: break
     by = {o["id"]: o for o in ms}
+    S.setdefault("shadow", {}); S.setdefault("apr_max", 0.0); S.setdefault("days", {})
+    day = time.strftime("%Y-%m-%d", time.localtime(N)); D = S["days"].setdefault(day, {"新しく見た": 0, "候補": 0, "台帳": 0, "上限つき": 0, "比例": 0, "上限不明": 0, "混在": 0})
     for o in ms:  # 初めて見た時刻（発見の遅れを測る）
         k = o["id"] + ":" + str(o.get("latestCampaignStart"))
-        if k not in S["seen"]: S["seen"][k] = {"first_seen": N, "start": int(o.get("latestCampaignStart") or 0), "earliest": int(o.get("earliestCampaignStart") or 0), "daily": float(o.get("dailyRewards") or 0)}
+        if k not in S["seen"]: D["新しく見た"] += 1; S["seen"][k] = {"first_seen": N, "start": int(o.get("latestCampaignStart") or 0), "earliest": int(o.get("earliestCampaignStart") or 0), "daily": float(o.get("dailyRewards") or 0)}
     eth = float(info({"type": "allMids"})["ETH"]); gwei = int(ch.call("ethereum", "eth_gasPrice", []), 16) / 1e9
     # 候補
     for o in ms:
         B, s, e0, e = float(o.get("dailyRewards") or 0), int(o.get("latestCampaignStart") or 0), int(o.get("earliestCampaignStart") or 0), int(o.get("latestCampaignEnd") or 0)
         k = o["id"] + ":" + str(s)
         if B < 50 or not (0 <= N - s <= 36 * 3600) or N - e0 > 7 * 86400 or e - N < 3 * 86400 or k in S["judged"]: continue
+        D["候補"] += 1
         try:
             d = get("https://api.merkl.xyz/v4/opportunities/" + o["id"] + "/campaigns")
             cs = [c for c in d.get("campaigns", []) if int(c["endTimestamp"]) > N]
             sell = [c for c in cs if (c.get("rewardToken") or {}).get("price") and not (c.get("rewardToken") or {}).get("isPoint") and not str((c.get("rewardToken") or {}).get("symbol", "")).lower().startswith("ve")]
             if not sell: S["judged"][k] = {"t": N, "why": "売れる報酬なし"}; log({"t": N, "ev": "落とす", "id": o["id"], "name": o["name"], "why": "売れる報酬なし"}); continue
-            Bs = B * sum(float(c["amount"]) / 10 ** (c["rewardToken"].get("decimals") or 18) * c["rewardToken"]["price"] for c in sell) / max(1e-9, sum(float(c["amount"]) / 10 ** (c["rewardToken"].get("decimals") or 18) * (c["rewardToken"].get("price") or 0) for c in cs))
+            val = lambda c: float(c["amount"]) / 10 ** (c["rewardToken"].get("decimals") or 18) * (c["rewardToken"].get("price") or 0)
+            vt = max(1e-9, sum(val(c) for c in cs))
+            caps = [apr_cap(c["params"]) for c in sell]
+            parts = [(B * val(c) / vt, a if kd == "上限" else None) for c, (kd, a) in zip(sell, caps)]
+            Bs = sum(b for b, _ in parts)
+            for kd, a in caps:
+                if kd == "上限": S["apr_max"] = max(S["apr_max"], a)
+            D["上限つき" if any(kd == "上限" for kd, _ in caps) else "比例"] += 1
+            if len({kd for kd, _ in caps}) > 1: D["混在"] += 1
             el, how = recount(o, sell[0]["params"])
-            rate = rate300(Bs, el, sell[0]["params"]); g = gas_usd(o, eth, gwei)
+            if how == "台帳": D["台帳"] += 1
+            rate = rate_parts(parts, el); g = gas_usd(o, eth, gwei)
             ok = (rate >= 20 and g <= 4) or (10 <= rate < 20 and g <= 2)
             if how == "一覧" and el < 1000: ok = False; how = "一覧が0に近く数え直せない（手で見る）"
+            if any(kd == "不明" for kd, _ in caps):
+                ok = False; how = "上限が読めない（入らない）"; D["上限不明"] += 1
+                log({"t": N, "ev": "上限不明", "id": o["id"], "raw": [str(a)[:30] for kd, a in caps if kd == "不明"]})
             S["judged"][k] = {"t": N, "rate": rate, "gas": g, "how": how, "enter": ok}
-            log({"t": N, "ev": "判定", "id": o["id"], "name": o["name"], "chain": o["chain"]["name"], "type": o["type"], "daily_sell": round(Bs, 1), "elig": round(el), "how": how, "rate": round(rate, 2), "gas": round(g, 2), "enter": ok, "delay_h": round((N - s) / 3600, 2), "backlog": S.get("runs", 0) == 0})
-            if ok:
-                S["pos"][k] = {"id": o["id"], "name": o["name"], "t_in": N + 3600, "t_found": N, "gas": g, "acc": 0.0, "last": N + 3600, "rate": rate, "daily_sell": Bs, "end": e, "params": sell[0]["params"], "open": True, "how": how}
+            log({"t": N, "ev": "判定", "id": o["id"], "name": o["name"], "chain": o["chain"]["name"], "type": o["type"], "daily_sell": round(Bs, 1), "elig": round(el), "how": how, "rate": round(rate, 2), "gas": round(g, 2), "enter": ok, "caps": [a for _, a in parts], "delay_h": round((N - s) / 3600, 2), "backlog": S.get("runs", 0) == 0})
+            P0 = {"id": o["id"], "name": o["name"], "t_in": N + 3600, "t_found": N, "gas": g, "acc": 0.0, "last": N + 3600, "rate": rate, "parts": parts, "end": e, "params": sell[0]["params"], "open": True, "how": how}
+            if ok: S["pos"][k] = P0
+            elif "読めない" not in how and "手で見る" not in how and g <= 2 and 3 <= rate < 10:  # 影の紙（相談/024）。判定の合計には入れない
+                P0["band"] = "5〜10" if rate >= 5 else "3〜5"; S["shadow"][k] = P0
         except Exception as ex:
             log({"t": N, "ev": "失敗", "id": o["id"], "err": repr(ex)[:150]})
-    # 持っている分を進める
-    for k, P in S["pos"].items():
+    # 持っている分（と影）を進める
+    for k, P in list(S["pos"].items()) + list(S["shadow"].items()):
         if not P["open"] or N < P["t_in"]: continue
         o = by.get(P["id"])
         try:
             el, how = recount(o, P["params"]) if o else (0, "消えた")
-            r = rate300(P["daily_sell"], el, P["params"]) if o else 0
+            parts = P.get("parts") or [(P["daily_sell"], (lambda c: c[1] if c[0] == "上限" else None)(apr_cap(P["params"])))]
+            r = rate_parts(parts, el) if o else 0
             t1 = min(N, P["end"]); P["acc"] += min(P["rate"], r) * max(0, t1 - P["last"]) / 86400; P["last"] = t1; P["rate"] = r  # 間は低い方の率で数える
             why = "率3ドル未満" if r < 3 else "72時間" if N - P["t_in"] >= 72 * 3600 else "配布の終わり" if N >= P["end"] else None
             if why:
                 P["open"] = False; P["net"] = P["acc"] - P["gas"] - 0.35; P["why"] = why
-                log({"t": N, "ev": "出る", "name": P["name"], "why": why, "acc": round(P["acc"], 2), "net": round(P["net"], 2), "hours": round((N - P["t_in"]) / 3600, 1)})
+                log({"t": N, "ev": "出る" if "band" not in P else "影が出る", "band": P.get("band"), "name": P["name"], "why": why, "acc": round(P["acc"], 2), "net": round(P["net"], 2), "hours": round((N - P["t_in"]) / 3600, 1)})
         except Exception as ex:
             log({"t": N, "ev": "失敗", "id": P["id"], "err": repr(ex)[:150]})
     S["runs"] = S.get("runs", 0) + 1
@@ -120,6 +138,12 @@ def report():
         net = P.get("net", P["acc"] - P["gas"] - .35); h = "台帳" if P.get("how") == "台帳" else "一覧"; tot[h] += net
         print(P["name"][:50], h, "開いている" if P["open"] else P["why"], "報酬", round(P["acc"], 2), "純額", round(net, 2))
     print("純額の合計 台帳分（判定に使う）", round(tot["台帳"], 2), "／一覧分（参考）", round(tot["一覧"], 2))
+    sh = {}
+    for k, P in S.get("shadow", {}).items():
+        net = P.get("net", P["acc"] - P["gas"] - .35); sh.setdefault(P["band"], []).append(net)
+        print("影", P["band"], P["name"][:45], "開いている" if P["open"] else P["why"], "純額", round(net, 2))
+    for b, v in sh.items(): print("影の合計", b, "件数", len(v), "純額", round(sum(v), 2), "中央値", round(sorted(v)[len(v) // 2], 2))
+    print("見た上限の最大（小数）", S.get("apr_max"), "／日ごとの分母", S.get("days"))
     import collections
     print("判定の型の内訳", dict(collections.Counter((x["type"], x["how"][:2]) for x in L if x["ev"] == "判定")))
     for x in L[-15:]: print(x)

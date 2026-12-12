@@ -8,9 +8,9 @@ from . import chain as ch
 from .ocflow import scan_tx
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--chain"); ap.add_argument("--n", type=int, default=200)
+ap.add_argument("--chain"); ap.add_argument("--n", type=int, default=200); ap.add_argument("--dir", default="ocliq")  # 印違いは --dir ocliq_new
 a = ap.parse_args()
-p = os.path.join("results", "ocliq", a.chain)
+p = os.path.join("results", a.dir, a.chain)
 rows = [json.loads(l) for l in open(p + ".jsonl", encoding="utf-8")]
 cnt = {}
 for r in rows:

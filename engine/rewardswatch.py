@@ -10,7 +10,8 @@
   一覧は分母を小さく見せることもある（XLayer の件）ので、"一覧" で入った紙は判定の合計に入れない（相談/022）。判定線は台帳分だけで見る。
 上限つきの配り方（MAX_APR / AAVE_NET_APR）は、300ドルの1日を 年率上限×300/365 で頭打ちにする（下げる側だけの補正）。
 """
-import json, os, sys, time
+import json, os, sys, time, urllib.request
+from engine.hostgate import wait
 from engine import chain as ch
 from engine.rewards import get
 from engine.ocnewout import info
@@ -37,6 +38,19 @@ def recount(o, p):
         C = lambda d: int(ch.call(c, "eth_call", [{"to": tt, "data": d}, "latest"]), 16)
         dec = p.get("decimalsTargetToken") or 18
         return (C("0x18160ddd") - sum(C("0x70a08231" + a[2:].lower().zfill(64)) for a in bl)) / 10 ** dec * px, "台帳"
+    if o["type"] in ("MORPHOCOLLATERAL", "MORPHOSUPPLY") and p.get("market"):
+        # Morpho の市場の担保／貸し出しの総額（12-13。XLayer の PT 担保は一覧0、実際は2,240万ドルだった）。
+        # 除外の住所は引かない＝分母が大きめ＝率は低めに出る（入る側には倒れない）
+        try:
+            f = "collateralAssetsUsd" if o["type"] == "MORPHOCOLLATERAL" else "supplyAssetsUsd"
+            q = '{ markets(first:1, where:{uniqueKey_in:["%s"], chainId_in:[%d]}){ items{ state{ %s } } } }' % (p["market"].lower(), o["chainId"], f)
+            wait("api.morpho.org")
+            r = json.loads(urllib.request.urlopen(urllib.request.Request("https://api.morpho.org/graphql", json.dumps({"query": q}).encode(),
+                            {"Content-Type": "application/json", "User-Agent": "research-bot"}), timeout=60).read())
+            v = r["data"]["markets"]["items"][0]["state"][f]
+            if v is not None: return float(v), "台帳"
+        except Exception:
+            pass
     return float(o.get("tvl") or 0), "一覧"
 
 

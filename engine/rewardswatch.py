@@ -112,6 +112,11 @@ def once(S):
             rate = rate_parts(parts, el); g = gas_usd(o, eth, gwei)
             ok = (rate >= 20 and g <= 4) or (10 <= rate < 20 and g <= 2)
             if how == "一覧" and el < 1000: ok = False; how = "一覧が0に近く数え直せない（手で見る）"
+            # 相談/034: 競り下げ型・秘密残高の置き場は、分母の数え方が実物と合うと確かめるまで「未確認」に分けて入らない
+            # （12-14。ZAMA の件で、早い受け取り手は運営側の住所だけ、受取額は計算の17倍で、数え方が合わなかった）
+            if any((c["params"].get("distributionMethodParameters") or {}).get("distributionMethod") == "DUTCH_AUCTION" for c in sell) \
+                    or "confidential" in str(o.get("name", "")).lower():
+                ok = False; how = "未確認（競り下げ・秘密残高）"
             if any(kd == "不明" for kd, _ in caps):
                 ok = False; how = "上限が読めない（入らない）"; D["上限不明"] += 1
                 log({"t": N, "ev": "上限不明", "id": o["id"], "raw": [str(a)[:30] for kd, a in caps if kd == "不明"]})

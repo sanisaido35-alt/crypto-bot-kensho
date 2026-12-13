@@ -37,6 +37,8 @@ RPC = {
     "soneium": "https://rpc.soneium.org",
     # 2026-12-12 追加（報酬の数え直し用。eth_call だけ使う）
     "monad": "https://rpc.monad.xyz", "worldchain": "https://worldchain-mainnet.g.alchemy.com/public",
+    # 2026-12-13 追加（報酬のさかのぼり用。eth_call だけ使う）
+    "xlayer": "https://rpc.xlayer.tech", "pharos": "https://rpc.pharos.xyz",
 }
 MAX_RANGE = 100
 

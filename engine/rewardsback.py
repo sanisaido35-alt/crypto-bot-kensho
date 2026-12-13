@@ -57,5 +57,24 @@ def main(days=28):
     json.dump({"opps": opps, "cand": cand, "led": led}, open(D + "/back.json", "w", encoding="utf8"), ensure_ascii=False)
 
 
+def batches():
+    """相談/032 問2: 運営（配布を作ったアドレス）ごと、開始24時間以内を1まとめとして数え直す。"""
+    d = json.load(open(D + "/back.json", encoding="utf8")); cs = json.load(open(D + "/campaigns.json", encoding="utf8"))
+    led = {o["opp"]: o for o in d["led"]}; who = collections.defaultdict(set)
+    for c in cs:
+        o = led.get(c["opportunityId"])
+        if o and int(c["startTimestamp"]) == o["start"]: who[o["opp"]].add(c["creatorAddress"].lower())
+    bs = []  # [運営の集合, 最初の開始, 件数]
+    for o in sorted(led.values(), key=lambda o: o["start"]):
+        for b in bs:
+            if b[0] & who[o["opp"]] and o["start"] - b[1] <= 86400: b[0] |= who[o["opp"]]; b[2] += 1; break
+        else: bs.append([set(who[o["opp"]]), o["start"], 1])
+    wk = lambda t: time.strftime("%m-%d週", time.localtime(t - time.localtime(t).tm_wday * 86400))
+    print("件数", len(led), "／まとめ数", len(bs), "／運営の数", len(set().union(*who.values())))
+    print("まとめ数の週ごと", sorted(collections.Counter(wk(b[1]) for b in bs).items()))
+    for b in bs: print(time.strftime("%m-%d %H:%M", time.localtime(b[1])), b[2], "件", sorted(x[:6] for x in b[0]))
+
+
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else 28)
+    if len(sys.argv) > 1 and sys.argv[1] == "batch": batches()
+    else: main(int(sys.argv[1]) if len(sys.argv) > 1 else 28)
